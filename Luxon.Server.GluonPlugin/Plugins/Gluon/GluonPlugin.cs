@@ -102,7 +102,7 @@ internal sealed class GluonPlugin : PluginBase
     )
     {
         await this.gameLogicPlugin.OnRaiseEvent(info, cancellationToken);
-        // this.stateManagerPlugin.OnRaiseEvent(info);
+        await this.stateManagerPlugin.OnRaiseEvent(info, cancellationToken);
 
         if (!info.IsProcessed)
         {
