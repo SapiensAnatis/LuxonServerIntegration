@@ -1,8 +1,5 @@
-using System.Collections.Concurrent;
-using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
-using Luxon.Server.Plugin;
 
 namespace Luxon.Server.Host;
 
@@ -10,51 +7,54 @@ internal sealed class GameManager
 {
     private readonly Dictionary<nint, GameAdditionalFields> additionalFields = [];
 
-    public void AddPluginToGame(nint gameHandle, uint pluginId, IGamePlugin pluginInstance)
+    public void AddPluginToGame(nint gameHandle, uint pluginId, PluginInstance instance)
     {
-        ref var gameAdditionalFields = ref CollectionsMarshal.GetValueRefOrAddDefault(
-            this.additionalFields,
-            gameHandle,
-            out bool exists
-        );
+        ref GameAdditionalFields? gameAdditionalFields =
+            ref CollectionsMarshal.GetValueRefOrAddDefault(
+                this.additionalFields,
+                gameHandle,
+                out _
+            );
 
-        if (exists && gameAdditionalFields != null)
-        {
-            gameAdditionalFields.Plugins.Add(pluginId, pluginInstance);
-        }
-        {
-            gameAdditionalFields = new GameAdditionalFields()
-            {
-                Plugins = { [pluginId] = pluginInstance },
-            };
-        }
+        gameAdditionalFields ??= new GameAdditionalFields();
+        gameAdditionalFields.Plugins.Add(pluginId, instance);
     }
 
-    public bool TryGetGamePlugin(
+    public bool TryGetPlugin(
         nint gameHandle,
         uint pluginId,
-        [NotNullWhen(true)] out IGamePlugin? pluginInstance
+        [NotNullWhen(true)] out PluginInstance? instance
     )
     {
-        pluginInstance = null;
+        instance = null;
 
         return this.additionalFields.TryGetValue(gameHandle, out GameAdditionalFields? fields)
-            && fields.Plugins.TryGetValue(pluginId, out pluginInstance);
+            && fields.Plugins.TryGetValue(pluginId, out instance);
     }
 
-    public void RemovePlugin(nint gameHandle, uint pluginId)
+    public bool TryRemovePlugin(
+        nint gameHandle,
+        uint pluginId,
+        [NotNullWhen(true)] out PluginInstance? instance
+    )
     {
+        instance = null;
+
         if (!this.additionalFields.TryGetValue(gameHandle, out GameAdditionalFields? fields))
         {
-            return;
+            return false;
         }
 
-        bool removed = fields.Plugins.Remove(pluginId);
-        Debug.Assert(removed);
+        if (!fields.Plugins.Remove(pluginId, out instance))
+        {
+            return false;
+        }
 
         if (fields.Plugins.Count == 0)
         {
             this.additionalFields.Remove(gameHandle);
         }
+
+        return true;
     }
 }
