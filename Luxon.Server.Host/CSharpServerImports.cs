@@ -38,12 +38,12 @@ internal sealed partial class CSharpServerImports
 
     public void GamePluginOnAttach(uint pluginId, Game game)
     {
-        if (!this.pluginManager.TryCreatePlugin(pluginId, game, out IGamePlugin? plugin))
+        if (!this.pluginManager.TryCreatePlugin(pluginId, game, out PluginInstance? instance))
         {
             throw new InvalidOperationException($"Failed to create plugin with ID {pluginId}");
         }
 
-        this.gameManager.AddPluginToGame(game.DangerousHandle, pluginId, plugin);
+        this.gameManager.AddPluginToGame(game.DangerousHandle, pluginId, instance);
     }
 
     public LuxonGamePluginResult GamePluginOnCreateGame(
@@ -172,27 +172,69 @@ internal sealed partial class CSharpServerImports
         bool failedOnCreate
     )
     {
-        IGamePlugin plugin = this.GetPlugin(game, pluginId);
+        // Luxon invokes OnCloseGame from the native Game destructor. It is not run as a coroutine, so it cannot be
+        // suspended, and its result is ignored. The game is destroyed as soon as we return, so the plugin host is
+        // closed after the synchronous part of the callback; any remaining async work (e.g. HTTP requests) continues
+        // in the background and is monitored like any other plugin task, but can no longer touch the game.
+        if (
+            !this.gameManager.TryRemovePlugin(
+                game.DangerousHandle,
+                pluginId,
+                out PluginInstance? instance
+            )
+        )
+        {
+            throw new InvalidOperationException($"Failed to retrieve plugin with ID {pluginId}");
+        }
 
-#pragma warning disable CA2000 // Dispose objects before losing scope. Will be disposed by FinishCommand, either synchronously or upon re-entry.
+#pragma warning disable CA2000 // Dispose objects before losing scope. Disposed below, or by the main loop once the task completes.
         CancellationTokenSource cts = new(TimeSpan.FromSeconds(5));
 #pragma warning restore CA2000
 
         var info = new CloseGameCallInfo { OperationRequest = null! };
 
-        Task pluginCallback = plugin.OnCloseGame(info, cts.Token);
-
-        if (!info.IsProcessed)
+        Task pluginCallback;
+        try
         {
-            throw new NotSupportedException(
-                "OnCloseGame callbacks must return a plugin result synchronously"
-            );
+            pluginCallback = instance.Plugin.OnCloseGame(info, cts.Token);
+        }
+        catch
+        {
+            cts.Dispose();
+            throw;
+        }
+        finally
+        {
+            instance.Host.Close();
         }
 
-        // They must return synchronously because I am not smart enough to make the below happen on resume
-        this.gameManager.RemovePlugin(game.DangerousHandle, pluginId);
+        LuxonGamePluginResult result = info.Result ?? LuxonGamePluginResult.Continue;
 
-        return this.HandlePluginTaskResult(pluginCallback, info, null, null, cts);
+        if (pluginCallback.IsCompleted)
+        {
+            cts.Dispose();
+
+            if (pluginCallback.IsFaulted)
+            {
+                ExceptionDispatchInfo
+                    .Capture(pluginCallback.Exception.InnerException ?? pluginCallback.Exception)
+                    .Throw();
+            }
+
+            return result;
+        }
+
+        this.LogCloseGameContinuingInBackground(instance.Host.GameId);
+
+        this.coroutineMonitor.NotifyCallbackSuspended(pluginCallback);
+
+#pragma warning disable CA2000 // Dispose objects before losing scope. Will be disposed by the main loop.
+        TaskContext ctx = new() { PluginTask = pluginCallback, CancellationTokenSource = cts };
+#pragma warning restore CA2000
+
+        this.SetupTaskCallbacks(ctx);
+
+        return result;
     }
 
     public LuxonGamePluginResult GamePluginBeforeSetProperties(
@@ -434,17 +476,17 @@ internal sealed partial class CSharpServerImports
     private IGamePlugin GetPlugin(Game game, uint pluginId)
     {
         if (
-            !this.gameManager.TryGetGamePlugin(
+            !this.gameManager.TryGetPlugin(
                 game.DangerousHandle,
                 pluginId,
-                out IGamePlugin? plugin
+                out PluginInstance? instance
             )
         )
         {
             throw new InvalidOperationException($"Failed to retrieve plugin with ID {pluginId}");
         }
 
-        return plugin;
+        return instance.Plugin;
     }
 
     private static JoinGameRequest CreateJoinGameRequest(OperationRequestMessage msg, int actorNr)
@@ -534,6 +576,12 @@ internal sealed partial class CSharpServerImports
         "Suspended command and set up callbacks - returning LuxonGamePluginResult.Async"
     )]
     partial void LogSuspendedCommand();
+
+    [LoggerMessage(
+        LogLevel.Debug,
+        "OnCloseGame for game {GameId} suspended; continuing in the background with the plugin host closed"
+    )]
+    partial void LogCloseGameContinuingInBackground(string gameId);
 
     [LoggerMessage(LogLevel.Trace, "Event raised: 0x{evt:}X")]
     partial void LogEventRaised(byte evt);

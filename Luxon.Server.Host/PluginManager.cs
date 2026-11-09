@@ -113,9 +113,13 @@ internal sealed partial class PluginManager : IDisposable
         || key.Contains("password", StringComparison.OrdinalIgnoreCase)
         || key.Contains("apikey", StringComparison.OrdinalIgnoreCase);
 
-    public bool TryCreatePlugin(uint id, Game game, [NotNullWhen(true)] out IGamePlugin? plugin)
+    public bool TryCreatePlugin(
+        uint id,
+        Game game,
+        [NotNullWhen(true)] out PluginInstance? instance
+    )
     {
-        plugin = null;
+        instance = null;
         if (!this.pluginIdToPluginMap.TryGetValue(id, out PluginDetails? pluginDetails))
         {
             return false;
@@ -123,12 +127,13 @@ internal sealed partial class PluginManager : IDisposable
 
         PluginHost host = new(game, new HttpClient(this.httpHandler));
 
-        plugin = pluginDetails.Factory.Create(
+        IGamePlugin plugin = pluginDetails.Factory.Create(
             host,
             pluginDetails.Name,
             pluginDetails.Configuration
         );
 
+        instance = new PluginInstance(plugin, host);
         return true;
     }
 
