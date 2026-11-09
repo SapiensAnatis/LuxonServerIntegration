@@ -265,7 +265,7 @@ internal sealed partial class CSharpServerImports
             throw new InvalidOperationException("Failed to get properties hashtable");
         }
 
-        var info = new BeforeSetPropertiesCallInfo()
+        var info = new SetPropertiesCallInfo()
         {
             OperationRequest = opr,
             Request = new SetPropertiesRequest()
@@ -280,7 +280,7 @@ internal sealed partial class CSharpServerImports
         CancellationTokenSource cts = new(TimeSpan.FromSeconds(5));
 #pragma warning restore CA2000
 
-        Task pluginCallback = plugin.BeforeSetProperties(info, cts.Token);
+        Task pluginCallback = plugin.OnSetProperties(info, cts.Token);
 
         return this.HandlePluginTaskResult(pluginCallback, info, request, managedRequest, cts);
     }
