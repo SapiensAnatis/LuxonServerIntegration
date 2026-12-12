@@ -43,6 +43,9 @@ internal abstract class CallInfo : ICallInfo
 
     private void SetResult(LuxonGamePluginResult result)
     {
+        // onResultSet will end up modifying CoroutineMonitor's queue, we do not want to do this from arbitrary threads
+        ServerSynchronizationContext.ThrowIfNotOnServerThread();
+
         if (this.Result != null)
         {
             throw new InvalidOperationException("The operation result is already set.");

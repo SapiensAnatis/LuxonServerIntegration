@@ -13,6 +13,21 @@ however it would be remiss not to make some improvements.
 - Callbacks take a CancellationToken which expires after a pre-determined amount of time and can be used to ensure
   long-running tasks don't dangle forever.
 
+## Async
+
+As mentioned above, plugin callbacks can now do async work, such as HTTP requests, using `Task` and friends.
+
+The host installs a custom synchronization context so that every `await` in plugin code resumes on the main Luxon
+thread, which is the only thread allowed to touch game state. To keep that guarantee:
+
+- **Never use `ConfigureAwait(false)` in plugin code.** It makes the rest of the method run on a thread pool thread.
+  Libraries that use it internally are fine; only your own `await`s matter.
+- **Don't touch the game from other threads**, e.g. inside `Task.Run`, a `System.Threading.Timer`, or a callback a
+  library invokes on its own thread.
+
+Also, don't use `Task.Result`, `Task.GetAwaiter().GetResult()` and other sync-over-async methods. The continuation you
+are waiting for has to run on the main thread, which is the thread you are blocking, so the server deadlocks.
+
 ## `IPluginFactory`
 
 ### `Create`
