@@ -6,5 +6,5 @@ public interface IRaiseEventRequest : IOperationRequest
 {
     byte EvCode { get; }
 
-    object Data { get; }
+    object? Data { get; }
 }
