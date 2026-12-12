@@ -8,6 +8,5 @@ internal sealed class LeaveGameCallInfo : CallInfo, ILeaveGameCallInfo
 
     public required int ActorNr { get; init; }
 
-    [Obsolete("Not implemented")]
     public required int Reason { get; init; }
 }
