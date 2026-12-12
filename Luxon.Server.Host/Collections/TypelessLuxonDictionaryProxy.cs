@@ -67,17 +67,32 @@ internal sealed class TypelessLuxonDictionaryProxy(IDictionary<Value, Value> lux
 
     public bool Contains(KeyValuePair<object, object?> item)
     {
-        throw new NotImplementedException();
+        return this.TryGetValue(item.Key, out object? value)
+            && EqualityComparer<object?>.Default.Equals(value, item.Value);
     }
 
     public void CopyTo(KeyValuePair<object, object?>[] array, int arrayIndex)
     {
-        throw new NotImplementedException();
+        ArgumentNullException.ThrowIfNull(array);
+        ArgumentOutOfRangeException.ThrowIfNegative(arrayIndex);
+
+        if (array.Length - arrayIndex < this.Count)
+        {
+            throw new ArgumentException(
+                "Destination array is not long enough to copy all the items in the dictionary.",
+                nameof(array)
+            );
+        }
+
+        foreach (KeyValuePair<object, object?> pair in this)
+        {
+            array[arrayIndex++] = pair;
+        }
     }
 
     public bool Remove(KeyValuePair<object, object?> item)
     {
-        throw new NotImplementedException();
+        return this.Contains(item) && this.Remove(item.Key);
     }
 
     public int Count => luxonDictionary.Count;
@@ -98,7 +113,7 @@ internal sealed class TypelessLuxonDictionaryProxy(IDictionary<Value, Value> lux
 
     public bool Remove(object key)
     {
-        throw new NotImplementedException();
+        return luxonDictionary.Remove(Value.FromManaged(key));
     }
 
     public bool TryGetValue(object key, out object? value)
@@ -132,7 +147,10 @@ internal sealed class TypelessLuxonDictionaryProxy(IDictionary<Value, Value> lux
         }
     }
 
-    public ICollection<object> Keys => throw new NotImplementedException();
+    // Unlike Dictionary<TKey, TValue>, these are read-only snapshots rather than live views.
+    public ICollection<object> Keys =>
+        luxonDictionary.Keys.Select(k => k.Content).ToList().AsReadOnly();
 
-    public ICollection<object?> Values => throw new NotImplementedException();
+    public ICollection<object?> Values =>
+        luxonDictionary.Values.Select(v => (object?)v.Content).ToList().AsReadOnly();
 }
