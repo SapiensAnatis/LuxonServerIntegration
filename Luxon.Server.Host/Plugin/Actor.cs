@@ -8,38 +8,47 @@ namespace Luxon.Server.Host.Plugin;
 
 internal sealed class Actor : IActor
 {
-    private readonly Game game;
-    private readonly GamePeer gamePeer;
+    private readonly PluginHost host;
 
-    public Actor(Game game, GamePeer gamePeer)
+    public Actor(PluginHost host, int actorNr)
     {
-        this.game = game;
-        this.gamePeer = gamePeer;
-        this.ActorNr = gamePeer.ActorId;
+        this.host = host;
+        this.ActorNr = actorNr;
     }
 
-    public int ActorNr { get; set; }
+    public int ActorNr { get; }
 
     public void SetProperties(IDictionary<object, object?> properties)
     {
-        ServerSynchronizationContext.ThrowIfNotOnServerThread();
+        this.host.ThrowIfGameNotAccessible();
 
-        this.gamePeer.SetActorProperties(Value.FromManagedHashtable(properties));
+        this.GamePeer.SetActorProperties(Value.FromManagedHashtable(properties));
     }
 
     public IDictionary<object, object?> Properties
     {
         get
         {
-            ServerSynchronizationContext.ThrowIfNotOnServerThread();
+            this.host.ThrowIfGameNotAccessible();
 
-            var luxonTable = this.gamePeer.GetActorProperties();
+            var luxonTable = this.GamePeer.GetActorProperties();
             if (luxonTable is not { Content: IDictionary<Value, Value> hashtable })
             {
                 throw new UnreachableException("Actor properties was not a dictionary");
             }
 
             return new TypelessLuxonDictionaryProxy(hashtable);
+        }
+    }
+
+    private GamePeer GamePeer
+    {
+        get
+        {
+            GamePeer? gamePeer = this.host.FindPeerByActorId(this.ActorNr);
+            ObjectDisposedException.ThrowIf(gamePeer is null, this);
+
+            return gamePeer;
         }
     }
 }

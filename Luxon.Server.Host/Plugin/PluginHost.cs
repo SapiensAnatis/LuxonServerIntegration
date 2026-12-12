@@ -31,7 +31,7 @@ internal sealed class PluginHost : IPluginHost
     {
         get
         {
-            this.EnsureGameAccessible();
+            this.ThrowIfGameNotAccessible();
 
             // Actor numbers are reused and can have gaps, so scan the whole range.
             // TODO: Request a Luxon API to list a game's peers instead of one FFI call per actor number.
@@ -39,9 +39,9 @@ internal sealed class PluginHost : IPluginHost
             List<IActor> actors = new(peerCount);
             for (int actorId = 1; actorId <= MaxActorId && actors.Count < peerCount; actorId++)
             {
-                if (this.game.FindPeerByActorId(actorId) is { } peer)
+                if (this.game.FindPeerByActorId(actorId) != null)
                 {
-                    actors.Add(new Actor(this.game, peer));
+                    actors.Add(new Actor(this, actorId));
                 }
             }
 
@@ -66,7 +66,7 @@ internal sealed class PluginHost : IPluginHost
         SendParameters sendParameters = new()
     )
     {
-        this.EnsureGameAccessible();
+        this.ThrowIfGameNotAccessible();
 
         using var evt = LuxonEvent.Create();
         evt.SetReceiversGroup(targetGroup);
@@ -90,7 +90,7 @@ internal sealed class PluginHost : IPluginHost
         SendParameters sendParameters = new()
     )
     {
-        this.EnsureGameAccessible();
+        this.ThrowIfGameNotAccessible();
 
         const int interestGroupAllUsers = 0;
 
@@ -115,7 +115,7 @@ internal sealed class PluginHost : IPluginHost
         bool broadcast
     )
     {
-        this.EnsureGameAccessible();
+        this.ThrowIfGameNotAccessible();
 
         if (expected != null)
         {
@@ -145,10 +145,17 @@ internal sealed class PluginHost : IPluginHost
         return LoggerConfiguration.Factory.CreateLogger<T>();
     }
 
+    public GamePeer? FindPeerByActorId(int actorNr)
+    {
+        this.ThrowIfGameNotAccessible();
+        
+        return this.game.FindPeerByActorId(actorNr);
+    }
+
     /// <summary>
     /// Called when the native game is closing. After this, any further attempt to access the game will throw.
     /// </summary>
-    internal void Close()
+    public void Close()
     {
         this.isClosed = true;
     }
@@ -157,7 +164,7 @@ internal sealed class PluginHost : IPluginHost
     /// Throws unless the native game may be accessed: the caller must be on the server thread (checked first, since
     /// <see cref="isClosed"/> is only safe to read there) and the game must not have been closed.
     /// </summary>
-    private void EnsureGameAccessible()
+    public void ThrowIfGameNotAccessible()
     {
         ServerSynchronizationContext.ThrowIfNotOnServerThread();
         ObjectDisposedException.ThrowIf(this.isClosed, this);
