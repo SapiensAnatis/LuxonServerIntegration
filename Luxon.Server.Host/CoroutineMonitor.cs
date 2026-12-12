@@ -64,11 +64,22 @@ internal sealed partial class CoroutineMonitor
         if (this.resultSetQueue.TryDequeue(out var commandContext))
 #pragma warning restore CA2000
         {
-            LuxonGamePluginResult result = CSharpServerImports.FinishCommand(
-                commandContext.CallInfo,
-                commandContext.Request,
-                commandContext.ManagedRequest
-            );
+            LuxonGamePluginResult result;
+            try
+            {
+                result = CSharpServerImports.FinishCommand(
+                    commandContext.CallInfo,
+                    commandContext.Request,
+                    commandContext.ManagedRequest
+                );
+            }
+#pragma warning disable CA1031 // Do not catch general exception types. A faulty plugin result must not take down the server.
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                this.OnUnhandledPluginException(ex);
+                result = LuxonGamePluginResult.Fail;
+            }
 
             commandContext.CoroutineHandle.Resume(result);
 
