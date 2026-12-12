@@ -58,100 +58,105 @@ internal sealed partial class CoroutineMonitor
         this.completedTaskQueue.Enqueue(ctx);
     }
 
-    public void ServiceCompletedCallInfos()
+    public bool TryServiceCallInfo()
     {
 #pragma warning disable CA2000 // Dispose objects before losing scope. Will be disposed by ServiceCompletedTasks.
-        if (this.resultSetQueue.TryDequeue(out var commandContext))
+        if (!this.resultSetQueue.TryDequeue(out var commandContext))
 #pragma warning restore CA2000
         {
-            LuxonGamePluginResult result;
-            try
-            {
-                result = CSharpServerImports.FinishCommand(
-                    commandContext.CallInfo,
-                    commandContext.Request,
-                    commandContext.ManagedRequest
-                );
-            }
-#pragma warning disable CA1031 // Do not catch general exception types. A faulty plugin result must not take down the server.
-            catch (Exception ex)
-#pragma warning restore CA1031
-            {
-                this.OnUnhandledPluginException(ex);
-                result = LuxonGamePluginResult.Fail;
-            }
-
-            commandContext.CoroutineHandle.Resume(result);
-
-            // Pass it on to the completed task queue, if already completed, but otherwise set it up to join that queue
-            // once the task is completed. This allows the task queue to dispose of contexts with the knowledge that
-            // their info coroutine has already been processed.
-            if (commandContext.PluginTask.IsCompleted)
-            {
-                this.NotifyPluginTaskCompleted(commandContext);
-            }
-            else
-            {
-                commandContext
-                    .PluginTask.GetAwaiter()
-                    .OnCompleted(() => this.NotifyPluginTaskCompleted(commandContext));
-            }
+            return false;
         }
+
+        LuxonGamePluginResult result;
+        try
+        {
+            result = CSharpServerImports.FinishCommand(
+                commandContext.CallInfo,
+                commandContext.Request,
+                commandContext.ManagedRequest
+            );
+        }
+#pragma warning disable CA1031 // Do not catch general exception types. A faulty plugin result must not take down the server.
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            this.OnUnhandledPluginException(ex);
+            result = LuxonGamePluginResult.Fail;
+        }
+
+        commandContext.CoroutineHandle.Resume(result);
+
+        // Pass it on to the completed task queue, if already completed, but otherwise set it up to join that queue
+        // once the task is completed. This allows the task queue to dispose of contexts with the knowledge that
+        // their info coroutine has already been processed.
+        if (commandContext.PluginTask.IsCompleted)
+        {
+            this.NotifyPluginTaskCompleted(commandContext);
+        }
+        else
+        {
+            commandContext
+                .PluginTask.GetAwaiter()
+                .OnCompleted(() => this.NotifyPluginTaskCompleted(commandContext));
+        }
+
+        return true;
     }
 
-    public void ServiceCompletedTasks()
+    public bool TryServiceCompletedTask()
     {
-        if (this.completedTaskQueue.TryDequeue(out var taskContext))
+        if (!this.completedTaskQueue.TryDequeue(out var taskContext))
         {
-            var task = taskContext.PluginTask;
+            return false;
+        }
 
-            Debug.Assert(
-                task.IsCompleted,
-                "The only thing that adds to CompletedTaskQueue is the OnCompleted callback of task awaiters"
-            );
+        var task = taskContext.PluginTask;
 
-            if (task.IsCompletedSuccessfully)
+        Debug.Assert(
+            task.IsCompleted,
+            "The only thing that adds to CompletedTaskQueue is the OnCompleted callback of task awaiters"
+        );
+
+        if (task.IsCompletedSuccessfully)
+        {
+            this.LogPluginTaskCompletedSuccessfully();
+        }
+        else
+        {
+            if (task.IsCanceled)
             {
-                this.LogPluginTaskCompletedSuccessfully();
+                this.LogPluginTaskWasCanceled();
             }
-            else
+            else if (task.IsFaulted)
             {
-                if (task.IsCanceled)
-                {
-                    this.LogPluginTaskWasCanceled();
-                }
-                else if (task.IsFaulted)
-                {
-                    this.OnUnhandledPluginException(task.Exception);
-                }
-
-                if (
-                    taskContext is InfoCallbackContext infoContext
-                    && !infoContext.CallInfo.HasResult()
-                )
-                {
-                    // If the task was cancelled or failed before setting a result, then set an error and restart the command.
-                    // This will enqueue it in CommandRestartQueue.
-#if DEBUG
-                    int oldLength = this.resultSetQueue.Count;
-#endif
-                    infoContext.CallInfo.Fail();
-
-#if DEBUG
-                    Debug.Assert(
-                        this.resultSetQueue.Count == oldLength + 1,
-                        "Calling Fail should add the info to the queue"
-                    );
-#endif
-                }
+                this.OnUnhandledPluginException(task.Exception);
             }
 
-            taskContext.Dispose();
-            if (!this.suspendedTasks.Remove(task, out _))
+            if (taskContext is InfoCallbackContext infoContext && !infoContext.CallInfo.HasResult())
             {
-                this.LogFailedToRemoveTask();
+                // If the task was cancelled or failed before setting a result, then set an error and restart the command.
+                // This will enqueue it in CommandRestartQueue.
+#if DEBUG
+                int oldLength = this.resultSetQueue.Count;
+#endif
+                infoContext.CallInfo.Fail();
+
+#if DEBUG
+                Debug.Assert(
+                    this.resultSetQueue.Count == oldLength + 1,
+                    "Calling Fail should add the info to the queue"
+                );
+#endif
             }
         }
+
+        taskContext.Dispose();
+        if (!this.suspendedTasks.Remove(task, out _))
+        {
+            this.LogFailedToRemoveTask();
+        }
+
+        return true;
     }
 
     public void OnUnhandledPluginException(Exception exception)

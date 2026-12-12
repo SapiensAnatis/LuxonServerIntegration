@@ -78,23 +78,27 @@ internal sealed partial class ServerSynchronizationContext : SynchronizationCont
         d(state);
     }
 
-    public void RunPending()
+    public bool TryRunContinuation()
     {
         ThrowIfNotOnServerThread();
 
-        if (this.queue.TryDequeue(out var item))
+        if (!this.queue.TryDequeue(out var item))
         {
-            try
-            {
-                item.Callback(item.State);
-            }
-#pragma warning disable CA1031 // Do not catch general exception types. Exceptions here come from async void methods; don't let them take down the server.
-            catch (Exception ex)
-#pragma warning restore CA1031
-            {
-                this.LogUnhandledException(ex);
-            }
+            return false;
         }
+
+        try
+        {
+            item.Callback(item.State);
+        }
+#pragma warning disable CA1031 // Do not catch general exception types. Exceptions here come from async void methods; don't let them take down the server.
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            this.LogUnhandledException(ex);
+        }
+
+        return true;
     }
 
     [LoggerMessage(LogLevel.Error, "Unhandled exception in work posted to the server thread")]

@@ -1,4 +1,5 @@
-﻿using Luxon.Server;
+﻿using System.Diagnostics;
+using Luxon.Server;
 using Luxon.Server.Host;
 using Luxon.Server.Host.Configuration;
 using Microsoft.Extensions.Configuration;
@@ -55,10 +56,31 @@ using var serverManager = ServerManager.CreateFromFile(
 
 while (serverManager.RunOnce())
 {
-    ctx.RunPending(); // Run first to enable task completion and set info results
+    const int managedWorkTickBudgetMs = 10;
+    long budgetTicks = managedWorkTickBudgetMs * Stopwatch.Frequency / 1000;
 
-    coroutineMonitor.ServiceCompletedCallInfos();
-    coroutineMonitor.ServiceCompletedTasks();
+    long start = Stopwatch.GetTimestamp();
+    long deadline = start + budgetTicks;
+
+    bool didWork;
+
+    do
+    {
+        didWork = ctx.TryRunContinuation();
+        didWork |= coroutineMonitor.TryServiceCallInfo();
+        didWork |= coroutineMonitor.TryServiceCompletedTask();
+    } while (didWork && Stopwatch.GetTimestamp() < deadline);
+
+    long elapsed = Stopwatch.GetTimestamp() - start;
+
+    if (elapsed > budgetTicks * 2)
+    {
+        double elapsedMs = TimeSpan
+            .FromSeconds((double)elapsed / Stopwatch.Frequency)
+            .TotalMilliseconds;
+        LogDeadlineExceeded(logger, elapsedMs, managedWorkTickBudgetMs);
+    }
+
     coroutineMonitor.MaybeLogStatistics();
 }
 
@@ -66,4 +88,10 @@ partial class Program
 {
     [LoggerMessage(LogLevel.Information, "Using custom lib path: {CustomLibPath}")]
     static partial void LogUsingCustomLibPath(ILogger<Program> logger, string customLibPath);
+
+    [LoggerMessage(
+        LogLevel.Warning,
+        "Managed work significantly exceeded deadline: {Elapsed} ms > {Budget} ms"
+    )]
+    static partial void LogDeadlineExceeded(ILogger<Program> logger, double elapsed, long budget);
 }
