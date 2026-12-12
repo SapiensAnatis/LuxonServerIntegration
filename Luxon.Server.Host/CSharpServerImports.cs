@@ -173,9 +173,9 @@ internal sealed partial class CSharpServerImports
     )
     {
         // Luxon invokes OnCloseGame from the native Game destructor. It is not run as a coroutine, so it cannot be
-        // suspended, and its result is ignored. The game is destroyed as soon as we return, so the plugin host is
-        // closed after the synchronous part of the callback; any remaining async work (e.g. HTTP requests) continues
-        // in the background and is monitored like any other plugin task, but can no longer touch the game.
+        // suspended, and the plugin must set its result before its first await. The game is destroyed as soon as we
+        // return, so the plugin is removed up front and its host is closed after the synchronous part of the
+        // callback: any async work that continues after that can no longer touch the game.
         if (
             !this.gameManager.TryRemovePlugin(
                 game.DangerousHandle,
@@ -208,33 +208,23 @@ internal sealed partial class CSharpServerImports
             instance.Host.Close();
         }
 
-        LuxonGamePluginResult result = info.Result ?? LuxonGamePluginResult.Continue;
-
-        if (pluginCallback.IsCompleted)
+        if (!pluginCallback.IsCompleted && !info.IsProcessed)
         {
-            cts.Dispose();
-
-            if (pluginCallback.IsFaulted)
-            {
-                ExceptionDispatchInfo
-                    .Capture(pluginCallback.Exception.InnerException ?? pluginCallback.Exception)
-                    .Throw();
-            }
-
-            return result;
-        }
-
-        this.LogCloseGameContinuingInBackground(instance.Host.GameId);
-
-        this.coroutineMonitor.NotifyCallbackSuspended(pluginCallback);
+            // Still monitor the task so that its exceptions are logged and the CTS is disposed.
+            this.coroutineMonitor.NotifyCallbackSuspended(pluginCallback);
 
 #pragma warning disable CA2000 // Dispose objects before losing scope. Will be disposed by the main loop.
-        TaskContext ctx = new() { PluginTask = pluginCallback, CancellationTokenSource = cts };
+            TaskContext ctx = new() { PluginTask = pluginCallback, CancellationTokenSource = cts };
 #pragma warning restore CA2000
 
-        this.SetupTaskCallbacks(ctx);
+            this.SetupTaskCallbacks(ctx);
 
-        return result;
+            throw new NotSupportedException(
+                "OnCloseGame callbacks must set a plugin result before their first await"
+            );
+        }
+
+        return this.HandlePluginTaskResult(pluginCallback, info, null, null, cts);
     }
 
     public LuxonGamePluginResult GamePluginBeforeSetProperties(
@@ -576,12 +566,6 @@ internal sealed partial class CSharpServerImports
         "Suspended command and set up callbacks - returning LuxonGamePluginResult.Async"
     )]
     partial void LogSuspendedCommand();
-
-    [LoggerMessage(
-        LogLevel.Debug,
-        "OnCloseGame for game {GameId} suspended; continuing in the background with the plugin host closed"
-    )]
-    partial void LogCloseGameContinuingInBackground(string gameId);
 
     [LoggerMessage(LogLevel.Trace, "Event raised: 0x{evt:}X")]
     partial void LogEventRaised(byte evt);
