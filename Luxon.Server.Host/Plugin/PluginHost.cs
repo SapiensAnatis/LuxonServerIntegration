@@ -8,6 +8,11 @@ namespace Luxon.Server.Host.Plugin;
 
 internal sealed class PluginHost : IPluginHost
 {
+    /// <summary>
+    /// The highest actor number Luxon assigns before wrapping back to 1 (0xfe in Game::create_peer).
+    /// </summary>
+    private const int MaxActorId = 0xfe;
+
     private readonly Game game;
     private bool isClosed;
 
@@ -28,11 +33,13 @@ internal sealed class PluginHost : IPluginHost
         {
             this.ThrowIfClosed();
 
-            // TODO: this breaks if users leave the game
-            List<IActor> actors = [];
-            for (nuint i = 1; i <= this.game.PeerCount; i++)
+            // Actor numbers are reused and can have gaps, so scan the whole range.
+            // TODO: Request a Luxon API to list a game's peers instead of one FFI call per actor number.
+            int peerCount = (int)this.game.PeerCount;
+            List<IActor> actors = new(peerCount);
+            for (int actorId = 1; actorId <= MaxActorId && actors.Count < peerCount; actorId++)
             {
-                if (this.game.FindPeerByActorId((int)i) is { } peer)
+                if (this.game.FindPeerByActorId(actorId) is { } peer)
                 {
                     actors.Add(new Actor(this.game, peer));
                 }
