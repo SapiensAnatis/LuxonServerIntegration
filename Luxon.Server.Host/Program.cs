@@ -47,14 +47,19 @@ LuxonServerRuntime.SetImports(
 
 LuxonServerRuntime.UnhandledCallbackException += coroutineMonitor.OnUnhandledPluginException;
 
+var ctx = ServerSynchronizationContext.Install();
+
 using var serverManager = ServerManager.CreateFromFile(
     Path.Join(AppContext.BaseDirectory, "config.yml")
 );
 
 while (serverManager.RunOnce())
 {
+    ctx.RunPending(); // Run first to enable task completion and set info results
+
     coroutineMonitor.ServiceCompletedCallInfos();
     coroutineMonitor.ServiceCompletedTasks();
+    coroutineMonitor.MaybeLogStatistics();
 }
 
 partial class Program

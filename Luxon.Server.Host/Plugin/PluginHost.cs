@@ -31,7 +31,7 @@ internal sealed class PluginHost : IPluginHost
     {
         get
         {
-            this.ThrowIfClosed();
+            this.EnsureGameAccessible();
 
             // Actor numbers are reused and can have gaps, so scan the whole range.
             // TODO: Request a Luxon API to list a game's peers instead of one FFI call per actor number.
@@ -66,7 +66,7 @@ internal sealed class PluginHost : IPluginHost
         SendParameters sendParameters = new()
     )
     {
-        this.ThrowIfClosed();
+        this.EnsureGameAccessible();
 
         using var evt = LuxonEvent.Create();
         evt.SetReceiversGroup(targetGroup);
@@ -90,7 +90,7 @@ internal sealed class PluginHost : IPluginHost
         SendParameters sendParameters = new()
     )
     {
-        this.ThrowIfClosed();
+        this.EnsureGameAccessible();
 
         const int interestGroupAllUsers = 0;
 
@@ -115,7 +115,7 @@ internal sealed class PluginHost : IPluginHost
         bool broadcast
     )
     {
-        this.ThrowIfClosed();
+        this.EnsureGameAccessible();
 
         if (expected != null)
         {
@@ -153,8 +153,13 @@ internal sealed class PluginHost : IPluginHost
         this.isClosed = true;
     }
 
-    private void ThrowIfClosed()
+    /// <summary>
+    /// Throws unless the native game may be accessed: the caller must be on the server thread (checked first, since
+    /// <see cref="isClosed"/> is only safe to read there) and the game must not have been closed.
+    /// </summary>
+    private void EnsureGameAccessible()
     {
+        ServerSynchronizationContext.ThrowIfNotOnServerThread();
         ObjectDisposedException.ThrowIf(this.isClosed, this);
     }
 }

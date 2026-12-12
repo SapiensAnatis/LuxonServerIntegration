@@ -1,54 +1,35 @@
-using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using Microsoft.Extensions.Logging;
 
 namespace Luxon.Server.Host;
 
-[SuppressMessage(
-    "Design",
-    "CA1001:Types that own disposable fields should be disposable",
-    Justification = "Lives for entire process lifetime"
-)]
 internal sealed partial class CoroutineMonitor
 {
     /// <summary>
     /// Queue of Task objects representing completed plugin callbacks. This is posted to by the awaiters of the Task
     /// objects when they are completed.
-    /// <remarks>
-    /// This must be thread-safe as Tasks may complete on any thread.
-    /// </remarks>
     /// </summary>
-    private readonly ConcurrentQueue<TaskContext> completedTaskQueue;
+    private readonly Queue<TaskContext> completedTaskQueue;
 
     /// <summary>
     /// Queue of Task objects representing completed plugin callbacks. This is posted to by the CallInfo's OnResultSet
     /// callback.
-    /// <remarks>
-    /// This must be thread-safe as Tasks may resume, and set info results thereafter, on any thread.
-    /// </remarks>
     /// </summary>
-    private readonly ConcurrentQueue<InfoCallbackContext> resultSetQueue;
+    private readonly Queue<InfoCallbackContext> resultSetQueue;
 
     /// <summary>
     /// Set of Tasks that are currently suspended. Monitored to ensure Tasks are not left dangling.
     /// </summary>
-    private readonly ConcurrentDictionary<Task, object?> suspendedTasks;
+    private readonly Dictionary<Task, object?> suspendedTasks;
 
-    private readonly Timer _diagnosticsTimer;
+    private long nextStatisticsLogsAt;
 
     public CoroutineMonitor()
     {
         this.completedTaskQueue = new();
         this.resultSetQueue = new();
         this.suspendedTasks = new();
-
-        this._diagnosticsTimer = new Timer(
-            _ => this.LogStatistics(),
-            null,
-            TimeSpan.Zero,
-            TimeSpan.FromSeconds(30)
-        );
     }
 
     [SuppressMessage(
@@ -155,7 +136,7 @@ internal sealed partial class CoroutineMonitor
             }
 
             taskContext.Dispose();
-            if (!this.suspendedTasks.TryRemove(task, out _))
+            if (!this.suspendedTasks.Remove(task, out _))
             {
                 this.LogFailedToRemoveTask();
             }
@@ -172,11 +153,20 @@ internal sealed partial class CoroutineMonitor
         this.LogUnhandledExceptionInPluginCallback(displayException);
     }
 
-    private void LogStatistics()
+    public void MaybeLogStatistics()
     {
+        long now = Environment.TickCount64;
+
+        if (now < this.nextStatisticsLogsAt)
+        {
+            return;
+        }
+
         this.LogSize("SuspendedTasks", this.suspendedTasks.Count);
         this.LogSize("CompletedTaskQueue", this.completedTaskQueue.Count);
         this.LogSize("ResultSetQueue", this.resultSetQueue.Count);
+
+        this.nextStatisticsLogsAt = now + 30_000; // 30 seconds
     }
 
     [LoggerMessage(LogLevel.Error, "Unhandled exception in plugin callback")]

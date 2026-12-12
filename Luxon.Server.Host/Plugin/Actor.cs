@@ -22,6 +22,8 @@ internal sealed class Actor : IActor
 
     public void SetProperties(IDictionary<object, object?> properties)
     {
+        ServerSynchronizationContext.ThrowIfNotOnServerThread();
+
         this.gamePeer.SetActorProperties(Value.FromManagedHashtable(properties));
     }
 
@@ -29,6 +31,8 @@ internal sealed class Actor : IActor
     {
         get
         {
+            ServerSynchronizationContext.ThrowIfNotOnServerThread();
+
             var luxonTable = this.gamePeer.GetActorProperties();
             if (luxonTable is not { Content: IDictionary<Value, Value> hashtable })
             {
