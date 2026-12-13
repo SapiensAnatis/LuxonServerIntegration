@@ -78,14 +78,18 @@ internal sealed partial class ServerSynchronizationContext : SynchronizationCont
         d(state);
     }
 
-    public bool TryRunContinuation()
+    /// <param name="subject">The work item that was run, for diagnostics.</param>
+    public bool TryRunContinuation(out object? subject)
     {
         ThrowIfNotOnServerThread();
 
         if (!this.queue.TryDequeue(out var item))
         {
+            subject = null;
             return false;
         }
+
+        subject = item.State ?? item.Callback;
 
         try
         {

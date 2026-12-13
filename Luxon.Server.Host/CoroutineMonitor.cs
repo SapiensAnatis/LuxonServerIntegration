@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
+using Luxon.Server.Host.Plugin;
 using Microsoft.Extensions.Logging;
 
 namespace Luxon.Server.Host;
@@ -58,14 +59,18 @@ internal sealed partial class CoroutineMonitor
         this.completedTaskQueue.Enqueue(ctx);
     }
 
-    public bool TryServiceCallInfo()
+    /// <param name="serviced">The call info whose result was passed back to Luxon, for diagnostics.</param>
+    public bool TryServiceCallInfo(out CallInfo? serviced)
     {
 #pragma warning disable CA2000 // Dispose objects before losing scope. Will be disposed by ServiceCompletedTasks.
         if (!this.resultSetQueue.TryDequeue(out var commandContext))
 #pragma warning restore CA2000
         {
+            serviced = null;
             return false;
         }
+
+        serviced = commandContext.CallInfo;
 
         LuxonGamePluginResult result;
         try
@@ -103,12 +108,16 @@ internal sealed partial class CoroutineMonitor
         return true;
     }
 
-    public bool TryServiceCompletedTask()
+    /// <param name="serviced">The plugin task that was cleaned up, for diagnostics. Its context has been disposed.</param>
+    public bool TryServiceCompletedTask(out Task? serviced)
     {
         if (!this.completedTaskQueue.TryDequeue(out var taskContext))
         {
+            serviced = null;
             return false;
         }
+
+        serviced = taskContext.PluginTask;
 
         var task = taskContext.PluginTask;
 

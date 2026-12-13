@@ -2,6 +2,7 @@
 using Luxon.Server;
 using Luxon.Server.Host;
 using Luxon.Server.Host.Configuration;
+using Luxon.Server.Host.Plugin;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 
@@ -54,32 +55,41 @@ using var serverManager = ServerManager.CreateFromFile(
     Path.Join(AppContext.BaseDirectory, "config.yml")
 );
 
+var managedWork = new ManagedWorkTimer(budget: TimeSpan.FromMilliseconds(10));
+
 while (serverManager.RunOnce())
 {
-    const int managedWorkTickBudgetMs = 10;
-    long budgetTicks = managedWorkTickBudgetMs * Stopwatch.Frequency / 1000;
-
-    long start = Stopwatch.GetTimestamp();
-    long deadline = start + budgetTicks;
+    long deadline = managedWork.Begin();
 
     bool didWork;
 
     do
     {
-        didWork = ctx.TryRunContinuation();
-        didWork |= coroutineMonitor.TryServiceCallInfo();
-        didWork |= coroutineMonitor.TryServiceCompletedTask();
+        didWork = false;
+
+        long itemStart = Stopwatch.GetTimestamp();
+        if (ctx.TryRunContinuation(out object? continuation))
+        {
+            managedWork.Record("continuation", continuation, itemStart);
+            didWork = true;
+        }
+
+        itemStart = Stopwatch.GetTimestamp();
+        if (coroutineMonitor.TryServiceCallInfo(out CallInfo? callInfo))
+        {
+            managedWork.Record("call_info", callInfo, itemStart);
+            didWork = true;
+        }
+
+        itemStart = Stopwatch.GetTimestamp();
+        if (coroutineMonitor.TryServiceCompletedTask(out Task? completedTask))
+        {
+            managedWork.Record("completed_task", completedTask, itemStart);
+            didWork = true;
+        }
     } while (didWork && Stopwatch.GetTimestamp() < deadline);
 
-    long elapsed = Stopwatch.GetTimestamp() - start;
-
-    if (elapsed > budgetTicks * 2)
-    {
-        double elapsedMs = TimeSpan
-            .FromSeconds((double)elapsed / Stopwatch.Frequency)
-            .TotalMilliseconds;
-        LogDeadlineExceeded(logger, elapsedMs, managedWorkTickBudgetMs);
-    }
+    managedWork.End();
 
     coroutineMonitor.MaybeLogStatistics();
 }
@@ -88,10 +98,4 @@ partial class Program
 {
     [LoggerMessage(LogLevel.Information, "Using custom lib path: {CustomLibPath}")]
     static partial void LogUsingCustomLibPath(ILogger<Program> logger, string customLibPath);
-
-    [LoggerMessage(
-        LogLevel.Warning,
-        "Managed work significantly exceeded deadline: {Elapsed} ms > {Budget} ms"
-    )]
-    static partial void LogDeadlineExceeded(ILogger<Program> logger, double elapsed, long budget);
 }
