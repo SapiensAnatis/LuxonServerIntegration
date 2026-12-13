@@ -1,4 +1,5 @@
 ﻿using System.Diagnostics;
+using System.Runtime.InteropServices;
 using Luxon.Server;
 using Luxon.Server.Host;
 using Luxon.Server.Host.Configuration;
@@ -54,10 +55,23 @@ using var serverManager = ServerManager.CreateFromFile(
     Path.Join(AppContext.BaseDirectory, "config.yml")
 );
 
-while (serverManager.RunOnce())
+// Stop on Ctrl+C, docker stop (SIGTERM) etc
+using var shutdown = new CancellationTokenSource();
+
+using var sigIntRegistration = PosixSignalRegistration.Create(PosixSignal.SIGINT, RequestShutdown);
+using var sigTermRegistration = PosixSignalRegistration.Create(
+    PosixSignal.SIGTERM,
+    RequestShutdown
+);
+using var sigQuitRegistration = PosixSignalRegistration.Create(
+    PosixSignal.SIGQUIT,
+    RequestShutdown
+);
+
+while (!shutdown.IsCancellationRequested && serverManager.RunOnce())
 {
-    const int managedWorkTickBudgetMs = 10;
-    long budgetTicks = managedWorkTickBudgetMs * Stopwatch.Frequency / 1000;
+    const int managedWorkBudgetMs = 10;
+    long budgetTicks = managedWorkBudgetMs * Stopwatch.Frequency / 1000;
 
     long start = Stopwatch.GetTimestamp();
     long deadline = start + budgetTicks;
@@ -78,10 +92,30 @@ while (serverManager.RunOnce())
         double elapsedMs = TimeSpan
             .FromSeconds((double)elapsed / Stopwatch.Frequency)
             .TotalMilliseconds;
-        LogDeadlineExceeded(logger, elapsedMs, managedWorkTickBudgetMs);
+        LogDeadlineExceeded(logger, elapsedMs, managedWorkBudgetMs);
     }
 
     coroutineMonitor.MaybeLogStatistics();
+}
+
+serverManager.Stop();
+
+LogServerStopped(logger);
+
+return;
+
+void RequestShutdown(PosixSignalContext context)
+{
+    // Don't let the runtime terminate the process; the loop below exits and disposes everything.
+    context.Cancel = true;
+
+    // ReSharper disable once AccessToDisposedClosure - signal registration is disposed before CTS
+    if (!shutdown.IsCancellationRequested)
+    {
+        LogShutdownRequested(logger, context.Signal);
+        // ReSharper disable once AccessToDisposedClosure - see above
+        shutdown.Cancel();
+    }
 }
 
 partial class Program
@@ -94,4 +128,10 @@ partial class Program
         "Managed work significantly exceeded deadline: {Elapsed} ms > {Budget} ms"
     )]
     static partial void LogDeadlineExceeded(ILogger<Program> logger, double elapsed, long budget);
+
+    [LoggerMessage(LogLevel.Information, "Received {Signal}, shutting down")]
+    static partial void LogShutdownRequested(ILogger<Program> logger, PosixSignal signal);
+
+    [LoggerMessage(LogLevel.Information, "Server loop stopped")]
+    static partial void LogServerStopped(ILogger<Program> logger);
 }
