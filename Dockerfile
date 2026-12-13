@@ -40,7 +40,7 @@ RUN dotnet publish Luxon.Server.Host/Luxon.Server.Host.csproj -c Release -o out/
 
 # Publish the plugin straight into the stable layout the host loads from:
 #   <base>/plugins/<Name>/<Version>/<AssemblyName>
-# (see PluginAssemblyLoadContext). Version must match plugin.yml (v1).
+# (see PluginAssemblyLoadContext). Version must match host.yml (v1).
 RUN dotnet publish Luxon.Server.GluonPlugin/Luxon.Server.GluonPlugin.csproj -c Release -o out/host/plugins/GluonPlugin/v1
 
 FROM mcr.microsoft.com/dotnet/runtime:10.0-resolute AS runtime

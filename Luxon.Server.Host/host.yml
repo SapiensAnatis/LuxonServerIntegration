@@ -1,3 +1,12 @@
+Serilog:
+  MinimumLevel:
+    Default: Debug
+  # WriteTo:
+  #   Seq:
+  #     Name: Seq
+  #     Args:
+  #       serverUrl: http://localhost:5341
+
 Plugins:
   - Name: "GluonPlugin"
     Version: "v1" # Unused for now, will eventually be used to set the file path

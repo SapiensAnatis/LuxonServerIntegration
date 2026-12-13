@@ -5,7 +5,7 @@
 ```mermaid
 graph TD
     libluxon["libluxon_server_ffi.so\n(LuxonServer native engine)"]
-    config["plugin.yml\n(plugin config)"]
+    config["host.yml\n(host and plugin config)"]
 
     subgraph Host["Luxon.Server.Host"]
         host_desc["Loads libluxonserver and starts the game server. Handles plugin management and calls the appropriate managed methods on plugins."]

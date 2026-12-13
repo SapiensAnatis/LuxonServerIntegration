@@ -6,6 +6,16 @@ using Luxon.Server.Host.Plugin;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 
+// host.yml configures the host and its plugins; config.yml (read by Luxon itself) configures the native server.
+string hostConfigPath = Path.Join(AppContext.BaseDirectory, "host.yml");
+
+IConfigurationRoot configuration = new ConfigurationBuilder()
+    .Add(new YamlConfigurationSource(hostConfigPath))
+    .AddEnvironmentVariables()
+    .Build();
+
+LoggerConfiguration.Initialize(configuration);
+
 ILogger<Program> logger = LoggerConfiguration.Factory.CreateLogger<Program>();
 
 if (Environment.GetEnvironmentVariable("LUXON_CUSTOM_LIB_PATH") is { } customLibPath)
@@ -13,13 +23,6 @@ if (Environment.GetEnvironmentVariable("LUXON_CUSTOM_LIB_PATH") is { } customLib
     LogUsingCustomLibPath(logger, customLibPath);
     LuxonNativeLibrary.SetCustomLibraryPath(customLibPath);
 }
-
-string pluginPath = Path.Join(AppContext.BaseDirectory, "plugin.yml");
-
-IConfigurationRoot configuration = new ConfigurationBuilder()
-    .Add(new YamlConfigurationSource(pluginPath))
-    .AddEnvironmentVariables()
-    .Build();
 
 using var pluginManager = new PluginManager(configuration);
 pluginManager.LoadPluginsFromConfig();
