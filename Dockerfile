@@ -24,9 +24,10 @@ RUN git init -q && \
 
 RUN cmake -S . -B build -G Ninja \
         -DCMAKE_BUILD_TYPE="$LUXON_BUILD_TYPE" \
-        -DLUXON_SERVER_ENABLE_PLUGINS=ON \
         -DLUXON_SERVER_BUILD_FFI=ON \
         -DLUXON_SERVER_EXPOSE_FULL_FFI=ON \
+        -DLUXON_ENET_ENABLE_METRICS=ON \
+        -DLUXON_SERVER_ENABLE_WEBSERVER=ON \
         -DLUXON_SERVER_USE_SANMAKE=ON && \
     cmake --build build --parallel
 
