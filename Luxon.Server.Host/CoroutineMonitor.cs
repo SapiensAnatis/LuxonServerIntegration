@@ -178,9 +178,16 @@ internal sealed partial class CoroutineMonitor
             return;
         }
 
-        this.LogSize("SuspendedTasks", this.suspendedTasks.Count);
-        this.LogSize("CompletedTaskQueue", this.completedTaskQueue.Count);
-        this.LogSize("ResultSetQueue", this.resultSetQueue.Count);
+        if (
+            this.suspendedTasks.Count > 0
+            || this.completedTaskQueue.Count > 0
+            || this.resultSetQueue.Count > 0
+        )
+        {
+            this.LogSize("SuspendedTasks", this.suspendedTasks.Count);
+            this.LogSize("CompletedTaskQueue", this.completedTaskQueue.Count);
+            this.LogSize("ResultSetQueue", this.resultSetQueue.Count);
+        }
 
         this.nextStatisticsLogsAt = now + 30_000; // 30 seconds
     }
