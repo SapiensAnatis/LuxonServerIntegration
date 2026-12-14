@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using Luxon.Ser;
 using Luxon.Server.Host.Collections;
-using Luxon.Server.Host.Helpers;
 using Luxon.Server.Plugin;
 
 namespace Luxon.Server.Host.Plugin;
@@ -20,9 +19,8 @@ internal sealed class Actor : IActor
 
     public void SetProperties(IDictionary<object, object?> properties)
     {
-        this.host.ThrowIfGameNotAccessible();
-
-        this.GamePeer.SetActorProperties(Value.FromManagedHashtable(properties));
+        // Merge rather than replace, so existing properties such as PlayerId are kept.
+        this.host.InsertActorProperties(this.ActorNr, properties, broadcast: false);
     }
 
     public IDictionary<object, object?> Properties
