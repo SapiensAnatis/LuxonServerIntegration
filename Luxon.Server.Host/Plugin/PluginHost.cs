@@ -130,14 +130,36 @@ internal sealed class PluginHost : IPluginHost
             return true;
         }
 
-        IActor? actor = this.GameActors.FirstOrDefault((a) => a.ActorNr == actorNr);
-        if (actor == null)
+        this.InsertActorProperties(actorNr, data, broadcast);
+        return true;
+    }
+
+    /// <summary>
+    /// Merges <paramref name="data"/> into an actor's properties, matching Photon's SetProperties semantics.
+    /// </summary>
+    /// <remarks>
+    /// Do not use <see cref="GamePeer.SetActorProperties(Value)"/> for this: it replaces the actor's whole property
+    /// table, wiping keys such as PlayerId that were set when the actor joined.
+    /// </remarks>
+    internal void InsertActorProperties(
+        int actorNr,
+        IDictionary<object, object?> data,
+        bool broadcast
+    )
+    {
+        this.ThrowIfGameNotAccessible();
+
+        if (this.game.FindPeerByActorId(actorNr) == null)
         {
             throw new ArgumentException($"Actor {actorNr} not found.", nameof(actorNr));
         }
 
-        actor.SetProperties(data);
-        return true;
+        if (!this.game.InsertActorProperties(actorNr, Value.FromManagedHashtable(data), broadcast))
+        {
+            throw new InvalidOperationException(
+                $"Failed to insert properties for actor {actorNr}."
+            );
+        }
     }
 
     public ILogger<T> CreateLogger<T>()
