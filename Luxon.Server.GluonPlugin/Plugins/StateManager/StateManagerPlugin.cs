@@ -43,6 +43,12 @@ internal sealed partial class StateManagerPlugin : PluginBase
     private readonly PluginStateService pluginStateService;
     private readonly PluginConfiguration configuration;
 
+    /// <summary>
+    /// Players as they were when they joined, keyed by actor number. Used on leave so that the state manager is
+    /// always told about the leave, even if the actor's live properties no longer hold PlayerId.
+    /// </summary>
+    private readonly Dictionary<int, Player> players = new(4);
+
     private ILogger<StateManagerPlugin> logger;
     private bool roomHidden;
 
@@ -77,12 +83,15 @@ internal sealed partial class StateManagerPlugin : PluginBase
         // https://doc.photonengine.com/server/current/plugins/plugins-faq#how_to_get_the_actor_number_in_plugin_callbacks_
         int actorNr = 1;
 
+        Player player = DtoHelpers.CreatePlayer(actorNr, info.Request.ActorProperties);
+        this.players[actorNr] = player;
+
         using HttpRequestMessage request = this.CreatePostRequest(
             GameCreateEndpoint,
             new GameCreateRequest()
             {
                 Game = DtoHelpers.CreateGame(this.PluginHost.GameId, info.Request.GameProperties),
-                Player = DtoHelpers.CreatePlayer(actorNr, info.Request.ActorProperties),
+                Player = player,
             }
         );
 
@@ -102,13 +111,12 @@ internal sealed partial class StateManagerPlugin : PluginBase
             return;
         }
 
+        Player player = DtoHelpers.CreatePlayer(info.ActorNr, info.Request.ActorProperties);
+        this.players[info.ActorNr] = player;
+
         using HttpRequestMessage request = this.CreatePostRequest(
             GameJoinEndpoint,
-            new GameModifyRequest
-            {
-                GameName = this.PluginHost.GameId,
-                Player = DtoHelpers.CreatePlayer(info.ActorNr, info.Request.ActorProperties),
-            }
+            new GameModifyRequest { GameName = this.PluginHost.GameId, Player = player }
         );
 
         var res = await this.PluginHost.HttpClient.SendAsync(request, cancellationToken);
@@ -127,9 +135,7 @@ internal sealed partial class StateManagerPlugin : PluginBase
             return;
         }
 
-        IActor? actor = this.PluginHost.GameActors.FirstOrDefault(x => x.ActorNr == info.ActorNr);
-
-        if (actor is null)
+        if (!this.players.Remove(info.ActorNr, out Player? player))
         {
             this.LogCouldNotFindActor(info.ActorNr);
             return;
@@ -137,11 +143,7 @@ internal sealed partial class StateManagerPlugin : PluginBase
 
         using HttpRequestMessage request = this.CreatePostRequest(
             GameLeaveEndpoint,
-            new GameModifyRequest
-            {
-                GameName = this.PluginHost.GameId,
-                Player = DtoHelpers.CreatePlayer(info.ActorNr, actor.Properties),
-            }
+            new GameModifyRequest { GameName = this.PluginHost.GameId, Player = player }
         );
 
         var res = await this.PluginHost.HttpClient.SendAsync(request, cancellationToken);
